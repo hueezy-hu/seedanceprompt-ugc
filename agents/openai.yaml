@@ -1,0 +1,4 @@
+interface:
+  display_name: "UGC 视频 Prompt 优化器"
+  short_description: "将脚本与多状态产品素材编译为物理连续、手部逻辑明确的 UGC Prompt"
+  default_prompt: "使用 $ugc-video-prompt-optimizer 检查我的产品操作素材覆盖和手部逻辑，并生成可直接用于 Seedance 2.5 的 UGC 视频 Prompt。"
