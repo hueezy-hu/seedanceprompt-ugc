@@ -28,6 +28,8 @@ TRANSITION_TYPES = {
 }
 PHYSICAL_COMPLEXITIES = {"simple", "complex"}
 HAND_MODES = {"none", "single-actor", "handoff", "multi-actor"}
+REFERENCE_TYPES = {"identity", "physical-state", "spatial", "shot-anchor", "motion"}
+PREFLIGHT_RESULTS = {"pass", "risk", "not-applicable"}
 EPSILON = 1e-6
 
 
@@ -69,44 +71,107 @@ def validate_plan(plan: Any) -> list[str]:
     if not _non_empty_string(plan.get("optimized_script")):
         errors.append("E_SCRIPT: optimized_script must be a non-empty string")
 
+    reference_pack = plan.get("reference_pack")
+    reference_ids: set[str] = set()
+    physical_state_refs: set[str] = set()
+    motion_reference_ids: set[str] = set()
+    optional_missing: Any = None
+    if not isinstance(reference_pack, dict):
+        errors.append("E_REFERENCE_PACK: reference_pack must be an object")
+    else:
+        items = reference_pack.get("items")
+        optional_missing = reference_pack.get("optional_missing")
+        conflicts = reference_pack.get("conflicts")
+        if not isinstance(items, list) or not items:
+            errors.append("E_REFERENCE_PACK: reference_pack.items must be a non-empty list")
+        else:
+            for index, item in enumerate(items):
+                label = f"reference_pack.items[{index}]"
+                if not isinstance(item, dict):
+                    errors.append(f"E_REFERENCE_ITEM: {label} must be an object")
+                    continue
+                for key in ("id", "type", "subject", "state"):
+                    if not _non_empty_string(item.get(key)):
+                        errors.append(f"E_REFERENCE_ITEM: {label}.{key} must be a non-empty string")
+                reference_id = item.get("id")
+                reference_type = item.get("type")
+                if _non_empty_string(reference_id):
+                    if reference_id in reference_ids:
+                        errors.append(f"E_REFERENCE_ID: duplicate reference id {reference_id!r}")
+                    reference_ids.add(reference_id)
+                if reference_type not in REFERENCE_TYPES:
+                    errors.append(
+                        f"E_REFERENCE_TYPE: {label}.type must be one of {sorted(REFERENCE_TYPES)}"
+                    )
+                if reference_type == "physical-state" and _non_empty_string(item.get("state")):
+                    physical_state_refs.add(item["state"])
+                if reference_type == "motion" and _non_empty_string(reference_id):
+                    motion_reference_ids.add(reference_id)
+        if not _string_list(optional_missing):
+            errors.append("E_REFERENCE_PACK: optional_missing must be a list of non-empty strings")
+        if not _string_list(conflicts):
+            errors.append("E_REFERENCE_PACK: conflicts must be a list of non-empty strings")
+        elif conflicts:
+            errors.append("E_REFERENCE_CONFLICT: resolve structural reference conflicts before generation")
+
     physical_reference = plan.get("physical_reference")
     physical_complexity: Any = None
     if not isinstance(physical_reference, dict):
         errors.append("E_PHYSICAL_REFERENCE: physical_reference must be an object")
     else:
         physical_complexity = physical_reference.get("complexity")
-        image_count = physical_reference.get("image_count")
         has_motion_reference = physical_reference.get("has_motion_reference")
-        stages = physical_reference.get("stages")
+        required_states = physical_reference.get("required_states")
+        covered_states = physical_reference.get("covered_states")
+        state_chain = physical_reference.get("state_chain")
         unresolved = physical_reference.get("unresolved")
 
         if physical_complexity not in PHYSICAL_COMPLEXITIES:
             errors.append(
                 f"E_PHYSICAL_REFERENCE: complexity must be one of {sorted(PHYSICAL_COMPLEXITIES)}"
             )
-        if not _non_negative_int(image_count):
-            errors.append("E_PHYSICAL_REFERENCE: image_count must be a non-negative integer")
         if type(has_motion_reference) is not bool:
             errors.append("E_PHYSICAL_REFERENCE: has_motion_reference must be a boolean")
-        if not _non_empty_string_list(stages):
-            errors.append("E_PHYSICAL_REFERENCE: stages must be a non-empty list")
+        if not _non_empty_string_list(required_states):
+            errors.append("E_PHYSICAL_REFERENCE: required_states must be a non-empty list")
+        if not _non_empty_string_list(covered_states):
+            errors.append("E_PHYSICAL_REFERENCE: covered_states must be a non-empty list")
+        if not _non_empty_string_list(state_chain):
+            errors.append("E_PHYSICAL_REFERENCE: state_chain must be a non-empty list")
         if not _string_list(unresolved):
             errors.append("E_PHYSICAL_REFERENCE: unresolved must be a list of non-empty strings")
 
         if physical_complexity == "complex":
-            if (
-                _non_negative_int(image_count)
-                and type(has_motion_reference) is bool
-                and image_count < 4
-                and not has_motion_reference
-            ):
+            if isinstance(required_states, list) and len(set(required_states)) < 3:
                 errors.append(
-                    "E_PHYSICAL_COVERAGE: complex actions require at least four images or a motion reference"
+                    "E_PHYSICAL_COVERAGE: complex actions require at least three distinct physical states"
                 )
-            if isinstance(stages, list) and len(set(stages)) < 3:
-                errors.append(
-                    "E_PHYSICAL_COVERAGE: complex actions require at least three distinct reference stages"
-                )
+            if isinstance(required_states, list) and isinstance(covered_states, list):
+                missing_states = sorted(set(required_states) - set(covered_states))
+                if missing_states:
+                    errors.append(
+                        "E_PHYSICAL_COVERAGE: missing required states: " + ", ".join(missing_states)
+                    )
+            if isinstance(required_states, list) and isinstance(state_chain, list):
+                omitted_states = sorted(set(required_states) - set(state_chain))
+                if omitted_states:
+                    errors.append(
+                        "E_STATE_CHAIN: state_chain omits required states: " + ", ".join(omitted_states)
+                    )
+                if len(state_chain) != len(set(state_chain)):
+                    errors.append("E_STATE_CHAIN: state_chain must not repeat states")
+            if type(has_motion_reference) is bool:
+                if has_motion_reference and not motion_reference_ids:
+                    errors.append(
+                        "E_MOTION_REFERENCE: has_motion_reference requires a bound motion item"
+                    )
+                if not has_motion_reference and isinstance(covered_states, list):
+                    unbound_states = sorted(set(covered_states) - physical_state_refs)
+                    if unbound_states:
+                        errors.append(
+                            "E_PHYSICAL_BINDING: covered states lack physical-state references: "
+                            + ", ".join(unbound_states)
+                        )
             if isinstance(unresolved, list) and unresolved:
                 errors.append(
                     "E_PHYSICAL_UNRESOLVED: resolve complex-action reference gaps before prompt generation"
@@ -174,6 +239,34 @@ def validate_plan(plan: Any) -> list[str]:
                 f"E_TRANSITION_CONFIG: density must be one of {sorted(TRANSITION_DENSITIES)}"
             )
 
+    reality_preflight = plan.get("reality_preflight")
+    required_preflight = {
+        "physical_state", "hand_logic", "camera_geometry", "cut_continuity",
+        "reveal_order", "unresolved",
+    }
+    if not isinstance(reality_preflight, dict):
+        errors.append("E_PREFLIGHT: reality_preflight must be an object")
+    else:
+        missing = sorted(required_preflight - set(reality_preflight))
+        if missing:
+            errors.append(f"E_PREFLIGHT: missing fields: {', '.join(missing)}")
+        for key in required_preflight - {"unresolved"}:
+            if key in reality_preflight and reality_preflight[key] not in PREFLIGHT_RESULTS:
+                errors.append(
+                    f"E_PREFLIGHT: {key} must be one of {sorted(PREFLIGHT_RESULTS)}"
+                )
+        unresolved_preflight = reality_preflight.get("unresolved")
+        if not _string_list(unresolved_preflight):
+            errors.append("E_PREFLIGHT: unresolved must be a list of non-empty strings")
+        elif unresolved_preflight:
+            errors.append("E_PREFLIGHT_UNRESOLVED: fix all failed reality checks before generation")
+        if (
+            any(reality_preflight.get(key) == "risk" for key in required_preflight - {"unresolved"})
+            and isinstance(optional_missing, list)
+            and not optional_missing
+        ):
+            errors.append("E_PREFLIGHT_RISK: risk status requires a named optional missing reference")
+
     beats = plan.get("beats")
     if not isinstance(beats, list) or not beats:
         errors.append("E_BEATS: beats must be a non-empty list")
@@ -183,7 +276,8 @@ def validate_plan(plan: Any) -> list[str]:
     transition_count = 0
     required_beat_fields = {
         "start", "end", "purpose", "action", "camera", "evidence",
-        "product_state", "hand_state",
+        "reference_ids", "visibility", "product_state", "hand_state",
+        "continuity_in", "continuity_out",
     }
 
     for index, beat in enumerate(beats):
@@ -213,9 +307,23 @@ def validate_plan(plan: Any) -> list[str]:
                     errors.append(f"E_OVERLAP: overlap before {label}: {-delta:.3f}s")
             previous_end = end
 
-        for key in ("purpose", "action", "camera", "evidence", "product_state", "hand_state"):
+        for key in (
+            "purpose", "action", "camera", "evidence", "visibility",
+            "product_state", "hand_state", "continuity_in", "continuity_out",
+        ):
             if key in beat and not _non_empty_string(beat[key]):
                 errors.append(f"E_BEAT_CONTENT: {label}.{key} must be a non-empty string")
+
+        beat_reference_ids = beat.get("reference_ids")
+        if not _string_list(beat_reference_ids):
+            errors.append(f"E_BEAT_REFERENCE: {label}.reference_ids must be a list of reference IDs")
+        elif any(reference_id not in reference_ids for reference_id in beat_reference_ids):
+            unknown = sorted(
+                reference_id for reference_id in beat_reference_ids if reference_id not in reference_ids
+            )
+            errors.append(
+                f"E_BEAT_REFERENCE: {label} uses unknown reference IDs: {', '.join(unknown)}"
+            )
 
         transition = beat.get("transition_to_next")
         is_last = index == len(beats) - 1

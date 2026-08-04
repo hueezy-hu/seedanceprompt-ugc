@@ -1,6 +1,6 @@
 ---
 name: ugc-video-prompt-optimizer
-description: Optimize a user-provided script and product references into a Seedance 2.5-ready UGC video prompt with product-truth locking, physical-reference coverage, hand-ownership logic, continuous timestamped beats, and configurable transitions. Use when the user supplies a script plus product material and wants a realistic short-form product video prompt, especially for pressing, opening, pulling, dispensing, unboxing, or other hand-driven product actions.
+description: Optimize a user-provided script and product references into a Seedance 2.5-ready UGC video prompt with product-truth locking, user-supplied multi-state reference chains, hand-ownership logic, camera-visibility and cut-continuity preflight, continuous timestamped beats, and configurable transitions. Use when the user supplies a script plus product material and wants a realistic short-form product video prompt, especially for pressing, opening, pulling, dispensing, unboxing, reveal, or other hand-driven product actions.
 ---
 
 # UGC Video Prompt Optimizer
@@ -16,9 +16,9 @@ Require both:
 
 If either is missing, ask only for the missing input and stop. If a reference image cannot be read, ask the user to upload it again. Do not replace a missing product with a default product.
 
-Treat reference images as the strongest source of visual truth. Treat explicit user product facts as stronger than visual inference. Mark uncertain details as inferred; never present them as observed.
+Treat reference images as the strongest source of visual truth. Treat explicit user product facts as stronger than visual inference. Mark uncertain details as inferred; never present them as observed. Accept optional character views, product views, environment views, physical-state images, and shot-entry anchors from the user. Do not generate, calculate, or pretend to have missing reference views.
 
-For a product action that changes shape, structure, connection, or component visibility, do not treat one appearance image plus one result image as sufficient. Apply the physical-reference gate in the workflow before generating.
+For a product action that changes shape, structure, connection, or component visibility, do not treat image count as proof of coverage. Apply the physical-state-chain gate before generating.
 
 ## Load references
 
@@ -29,6 +29,7 @@ Then read:
 - [`references/ugc-formats.md`](references/ugc-formats.md) to select the primary UGC format and allocate beats.
 - [`references/transition-rules.md`](references/transition-rules.md) whenever transitions are enabled, requested, or implied by multiple scenes or camera setups.
 - [`references/physical-interaction-rules.md`](references/physical-interaction-rules.md) whenever the script includes pressing, squeezing, opening, detaching, pulling, dispensing, wearing, nested components, or coordinated hand actions.
+- [`references/reality-preflight-rules.md`](references/reality-preflight-rules.md) before final delivery, and earlier whenever the script contains readable text, hidden information, multiple actors, reverse angles, camera moves, or cuts.
 
 ## Defaults
 
@@ -69,11 +70,36 @@ Classify physical complexity:
 - `simple`: holding, rotating, or static display without structural or deformation change.
 - `complex`: pressing, deforming, opening, detaching, pulling, dispensing, nested reveals, or coordinated two-hand operation.
 
-For `complex` actions, build a reference-coverage map before continuing. Require either at least four images of the same product covering start, intermediate, and end states, or one short motion reference plus a clear appearance image. For pressing or squeezing, require before-contact, maximum deformation, and released recovery. For opening or pulling, require the connection point and at least one intermediate state.
+For `complex` actions, continue to the state-chain gate below. Do not use a fixed image-count threshold.
 
-If the core physical action is not supported, ask only for the missing state images or a short operation video and stop. Do not fill the mechanical gap with stronger wording.
+### 2. Build the reference pack and physical-state chain
 
-### 2. Map hand ownership
+Classify only user-provided material and assign stable IDs:
+
+- `identity`: character or product appearance views.
+- `physical-state`: start, key intermediate, and completed product states.
+- `spatial`: environment layout, actor positions, and screen direction.
+- `shot-anchor`: the intended composition or arrival state after a cut.
+- `motion`: a video showing the complete operation path.
+
+Bind references explicitly in the internal plan and final prompt, such as `@人物图1`, `@产品状态图3`, `@环境图2`, and `@切镜图1`. Do not ask for generic three-view sets when they do not solve the planned shot.
+
+For every complex action, write the required state chain first:
+
+```text
+S0 start -> S1 contact/unlock -> S2 key intermediate -> S3 completed -> S4 recovery, when applicable
+```
+
+Record for each state: connected components, fixed components, moving component and path, hand contact, product orientation, visible surface, and who can see any revealed information. Map every required state to one or more supplied reference IDs. A clear motion reference may cover intermediate states only when the connection point, path, and completion are visible.
+
+Apply conditional gating:
+
+- Missing optional identity, spatial, or shot-anchor views: continue with a named consistency risk.
+- Missing a noncritical intermediate state: continue only if the motion reference resolves it; otherwise ask for that state.
+- Missing the connection point, key deformation, nested reveal, or completed state of the core product action: ask only for the missing state image or operation video and stop.
+- Never replace a missing mechanical state with stronger prose, an invented view, or a hidden cut.
+
+### 3. Map hand ownership
 
 Before timing the script, define:
 
@@ -85,7 +111,7 @@ Before timing the script, define:
 
 Default to one actor performing the full product operation. After a giver or camera operator hands over the product, their hands must stay out of frame unless the script explicitly requires another interaction. Keep wrist or forearm ownership visible during critical actions. Never allow an anonymous third hand, mid-action hand swap, reversed direction, or changing grip point.
 
-### 3. Diagnose the script
+### 4. Diagnose the script
 
 Extract:
 
@@ -97,11 +123,11 @@ Extract:
 
 Preserve facts and stance. Reorder, shorten, or naturalize phrasing only when it improves delivery. Never change the product promise to make the video easier to generate.
 
-### 4. Route the UGC format
+### 5. Route the UGC format
 
 Select one primary format and at most one supporting format from `ugc-formats.md`. If the user names a format, obey it unless it conflicts with the script or product; state the conflict briefly instead of silently changing direction.
 
-### 5. Set duration and beats
+### 6. Set duration and beats
 
 Use a user-specified duration. Otherwise choose 10, 15, or 30 seconds from the amount of essential spoken and visual material and state the assumption.
 
@@ -114,13 +140,16 @@ Every beat must contain:
 - Concrete visible action.
 - Phone camera behavior and framing.
 - Product proof or reaction evidence.
+- Bound reference IDs for this beat.
+- Camera-side visibility: what the lens can see, what each actor can see, and which information remains hidden.
 - Product state at the end of the beat.
 - Hand owner, support hand, action hand, and grip state.
+- Continuity-in and continuity-out states for product, hands, actors, camera side, and screen direction.
 - Spoken line and sound, when present.
 - End state.
 - Transition to the next beat, when used.
 
-### 6. Build the global UGC lock
+### 7. Build the global UGC lock
 
 Write one global block before the timeline. Include only facts that must remain stable:
 
@@ -131,7 +160,7 @@ Write one global block before the timeline. Include only facts that must remain 
 
 Keep the global block concise. Do not copy long cinematic face, costume, or era descriptions unless the user specifically needs character continuity.
 
-### 7. Compile transitions
+### 8. Compile transitions
 
 Treat transitions as configuration, not decorative wording.
 
@@ -151,18 +180,32 @@ previous end state
 
 Place the transition inside the end of the current timestamp block. It consumes time inside the total duration; never append extra transition time outside the timeline.
 
-Treat pressing, opening, detaching, pulling, and dispensing as continuous proof actions. Do not place occlusion, loss of focus, or a hidden cut over an unfinished proof action. Transition only before the action or after the completed state has been clearly held.
+Treat pressing, opening, detaching, pulling, and dispensing as continuous proof actions. Do not place occlusion, loss of focus, or a hidden cut over an unfinished proof action. Transition only before the action or after the completed state has been clearly held. Prefer a restrained `natural-cut` when a camera move adds no information. Move the camera only when the new viewpoint is itself part of the storytelling.
 
-### 8. Validate
+### 9. Run reality preflight and validate
+
+Audit the compiled prompt, not only the source script. Check five independent layers:
+
+1. Physical state: components, connections, deformation, paths, and end states remain possible.
+2. Hand logic: ownership, reachability, grip, left/right role, and handoff boundaries remain possible.
+3. Camera geometry: the lens can only show surfaces facing or exposed to it; actor knowledge and audience knowledge remain distinct.
+4. Cut continuity: the next shot starts from a compatible product, hand, actor, camera-side, and screen-direction state.
+5. Reveal and emotion: information becomes visible before the reaction it causes; no premature tears, surprise, or spoken conclusion.
+
+Use `pass`, `risk`, or `fail` internally. Fix every `fail`. Report each remaining `risk` with the missing optional reference that would reduce it.
 
 Check before delivery:
 
 - Timeline starts at `0.0s`, ends at the exact target duration, and has no gaps or overlaps.
 - Spoken lines can plausibly fit their blocks.
 - Every product claim has visible proof or is removed from the optimized script.
-- Every complex physical action has start, intermediate, and end reference coverage, or a motion reference.
+- Every required physical state is covered by a user-supplied reference, or visibly resolved by a motion reference.
 - Components remain conserved through every product state; nothing appears, disappears, or changes identity.
 - Every visible hand has one declared owner; support and action hands keep their role, grip point, and direction.
+- Every hand action is reachable from the actor's body position and camera framing.
+- Every readable surface is oriented toward the lens at the moment it becomes readable; otherwise change the camera or use a direct cut.
+- Every cut preserves or deliberately re-establishes product state, hand state, actor position, camera side, and screen direction.
+- Every emotional reaction follows the information that causes it.
 - Product identity, state, logo, hands, lighting, and motion direction remain continuous.
 - Every transition has a physical cause and a defined arrival state.
 - Occlusion transitions explicitly cover the full frame.
@@ -182,11 +225,19 @@ Use this compact internal schema; it is not part of the default user-facing outp
   "duration": 15,
   "ugc_type": "product-demo",
   "optimized_script": "...",
+  "reference_pack": {
+    "items": [
+      {"id": "product-state-1", "type": "physical-state", "subject": "product", "state": "closed"}
+    ],
+    "optional_missing": ["receiver side identity view"],
+    "conflicts": []
+  },
   "physical_reference": {
     "complexity": "complex",
-    "image_count": 4,
     "has_motion_reference": false,
-    "stages": ["start", "mid-action", "end"],
+    "required_states": ["closed", "half-open", "fully-open"],
+    "covered_states": ["closed", "half-open", "fully-open"],
+    "state_chain": ["closed", "half-open", "fully-open"],
     "unresolved": []
   },
   "product_lock": {"do_not_change": ["shape", "color", "logo"]},
@@ -211,6 +262,14 @@ Use this compact internal schema; it is not part of the default user-facing outp
     "preset": "natural",
     "density": "low"
   },
+  "reality_preflight": {
+    "physical_state": "pass",
+    "hand_logic": "pass",
+    "camera_geometry": "pass",
+    "cut_continuity": "pass",
+    "reveal_order": "pass",
+    "unresolved": []
+  },
   "beats": [{
     "start": 0.0,
     "end": 3.0,
@@ -218,8 +277,12 @@ Use this compact internal schema; it is not part of the default user-facing outp
     "action": "...",
     "camera": "...",
     "evidence": "...",
+    "reference_ids": ["product-state-1"],
+    "visibility": "lens sees the product front; hidden note remains unreadable",
     "product_state": "...",
     "hand_state": "...",
+    "continuity_in": "...",
+    "continuity_out": "...",
     "transition_to_next": {
       "type": "product-occlusion",
       "window_start": 2.5,
@@ -246,8 +309,9 @@ State briefly:
 - Selected duration.
 - Primary and supporting UGC format.
 - Product truth lock.
-- Physical-reference coverage and any missing operation state.
+- Physical-state-chain coverage, bound reference IDs, optional missing anchors, and conflicts.
 - Hand owner, support hand, action hand, and any permitted handoff.
+- Reality-preflight result for physical state, hand logic, camera geometry, cut continuity, and reveal order.
 - Transition mode, preset, density, and chosen transition types.
 - Any important assumption or unresolved product risk.
 
@@ -273,12 +337,20 @@ Use this structure, replacing every bracketed field with concrete content:
 表演核心：...
 禁止项：...
 
+【参考图绑定】
+@人物图1：身份与外观锚点，仅约束对应人物。
+@产品状态图1：产品起始状态；@产品状态图2：关键中间状态；@产品状态图3：完成状态。
+@环境图1 / @切镜图1：仅在对应场景或镜头中调用。
+
 【时间戳剧本分镜】
 [00.0-XX.Xs] 【阶段名】——镜头目的
 动作 / 物理指令：...
 手机镜头：...
+参考图调用：...
+镜头 / 人物可见信息：...
 商品证据 / 人物反应：...
 段尾商品状态 / 手部状态：...
+连续性入点 / 出点：...
 台词 / 声音：...
 段尾状态 / 转场指令：...
 
@@ -286,7 +358,7 @@ Use this structure, replacing every bracketed field with concrete content:
 ...
 
 【全局连续性要求】
-人物、商品、手部、光线、运动方向、声音和空间关系保持一致。
+人物、商品、手部、光线、镜头侧、运动方向、声音、空间关系和信息揭示顺序保持一致。
 ```
 
 ## Stop conditions
@@ -295,7 +367,8 @@ Stop and ask one concise question when:
 
 - The script is absent.
 - Product material is absent or unreadable.
-- A complex product action lacks start, intermediate, or end-state references and no motion reference is supplied.
+- A core product action lacks its connection point, required key intermediate state, or completed state, and no clear motion reference resolves the gap.
+- Supplied references conflict on product structure or state and the conflict changes the planned action.
 - The user requests a manual transition but does not identify the transition type or boundary.
 - A required product claim cannot be supported by the supplied product facts.
 
