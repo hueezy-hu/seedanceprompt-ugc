@@ -1,6 +1,6 @@
 ---
 name: ugc-video-prompt-optimizer
-description: Optimize a user-provided script and product references into a Seedance 2.5-ready UGC video prompt with product-truth locking, user-supplied multi-state reference chains, hand-ownership logic, camera-visibility and cut-continuity preflight, continuous timestamped beats, and configurable transitions. Use when the user supplies a script plus product material and wants a realistic short-form product video prompt, especially for pressing, opening, pulling, dispensing, unboxing, reveal, or other hand-driven product actions.
+description: Optimize a user-provided script and product references into a Seedance 2.5-ready UGC video prompt with product-truth locking, user-supplied multi-state reference chains, hand-ownership logic, camera-visibility and cut-continuity preflight, continuous timestamped beats, configurable transitions, and a copy-ready output compiler capped at 1500 Unicode characters. Use when the user supplies a script plus product material and wants a realistic short-form product video prompt, especially for pressing, opening, pulling, dispensing, unboxing, reveal, or other hand-driven product actions.
 ---
 
 # UGC Video Prompt Optimizer
@@ -24,6 +24,8 @@ For a product action that changes shape, structure, connection, or component vis
 
 Always read [`references/seedance-official-distilled.md`](references/seedance-official-distilled.md) before generating a prompt.
 
+Always read [`references/output-compiler-rules.md`](references/output-compiler-rules.md) before final compilation. The 1500-character limit applies only to the final copy-ready Prompt, never to the internal rule library, reference analysis, product lock, state chain, or reality preflight.
+
 Then read:
 
 - [`references/ugc-formats.md`](references/ugc-formats.md) to select the primary UGC format and allocate beats.
@@ -45,6 +47,9 @@ transition:
   instruction_depth: precise
   preset: natural
   density: low
+output:
+  max_unicode_characters: 1500
+  target_fill: preserve-detail
 ```
 
 Match the spoken language to the source script. For U.S. TikTok, write prompt directions in Chinese and spoken lines in natural American English. Default to commerce-first visible proof, not ASMR, unless the script or user explicitly asks for ASMR.
@@ -298,6 +303,17 @@ Use this compact internal schema; it is not part of the default user-facing outp
 
 Fix every reported error before delivery.
 
+### 10. Compile the final Prompt
+
+After the complete internal plan passes reality preflight and structural validation, compile it with `references/output-compiler-rules.md`.
+
+- Keep the complete plan as the source of truth; never shorten the rule library or preflight inputs to meet the output limit.
+- Count only the copy-ready Prompt code block. Exclude `识别与配置`, `优化后的口播脚本`, headings, character-count labels, risk notes, and next-step text.
+- Keep each final Prompt at or below 1500 Unicode characters, including whitespace, line breaks, and punctuation.
+- For complex multi-state actions, aim for roughly 1100-1500 characters when the information warrants it. Do not pad, but do not keep shortening once the Prompt is complete and under the limit.
+- Preserve protected constraints before removing decorative or repeated wording. If protected constraints alone cannot fit, reduce video scope or report the conflict; never silently delete physical, hand, camera, continuity, reveal-order, exact-text, or timing controls.
+- When local execution is available, save only the Prompt body to UTF-8 text and run `python scripts/check_prompt_length.py <prompt.txt> --target-min 1100` for complex videos. Fix every over-limit result before delivery.
+
 ## Output contract
 
 Return exactly three sections unless the user asks for another format.
@@ -320,6 +336,8 @@ State briefly:
 Return the final spoken copy so the user can verify that meaning and claims were preserved. Do not include production directions in this section.
 
 ### 最终视频 Prompt
+
+The copy-ready code block in this section must be at most 1500 Unicode characters. Label the heading `最终视频 Prompt（N/1500字符）` with the measured count; the label is outside the count.
 
 Use this structure, replacing every bracketed field with concrete content:
 
